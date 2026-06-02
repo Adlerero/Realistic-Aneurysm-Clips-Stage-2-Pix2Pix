@@ -1,0 +1,118 @@
+# ============================================================================
+# Stage 2: Pix2Pix LOCAL refinement of the aneurysm clip region
+# ============================================================================
+# X     -> imagen sintetica original (con clip)            : {id}.png   en x_dir
+# Y_cut -> salida del Stage 1 (CUT)                          : {id}_translated.png en cut_dir
+# mask  -> mascara binaria del clip                          : {id}_mask.png en x_dir
+#
+# RESTRICCION INNEGOCIABLE: el clip no se mueve. Se garantiza por composicion:
+#   out = alpha * G(X, mask) + (1 - alpha) * base
+# donde 'alpha' es la mascara dilatada+difuminada. Fuera del clip, out == base.
+
+# ============================================================================
+# DATASET & PATHS
+# ============================================================================
+dataset:
+  # Carpeta con X (= {id}.png) y mask (= {id}_mask.png). Relativa al cwd donde corres train_stage2.py.
+  x_dir: ./data/x
+  # Carpeta con las salidas del Stage 1 (Y_cut = {id}_translated.png). Puede ser la misma o distinta.
+  cut_dir: ./data/cut
+
+  # Convenciones de nombre
+  x_suffix: ''            # X = {id}.png
+  mask_suffix: '_mask'    # mask = {id}_mask.png
+  cut_suffix: '_translated'  # Y = {id}_translated.png  (asi los guarda inference.py del Stage 1)
+  mask_threshold: 127     # umbral para binarizar la mascara
+
+  image_size: 256         # 256 va comodo en 6GB. 512 cabe con batch_size=1 + AMP.
+  val_fraction: 0.1       # % de muestras para validacion
+
+# ============================================================================
+# COMPOSITE / MASK (el corazon de la restriccion)
+# ============================================================================
+composite:
+  background_source: 'X'  # 'X' = fondo sintetico intacto (mas literal a "solo el clip")
+                          # 'cut' = fondo realista del Stage 1 (clip anclado igual; suele
+                          #         generalizar mejor para el predictor de pose downstream)
+  dilate_px: 12           # cuanto crece la mascara -> 'entorno inmediato' del clip
+  feather_px: 8           # difuminado del borde para blending sin costuras
+
+# ============================================================================
+# AUGMENTATION (conservadora; geometrica conjunta sobre X/Y/mask)
+# ============================================================================
+augmentation:
+  random_flip: true       # flip horizontal conjunto
+
+# ============================================================================
+# MODEL
+# ============================================================================
+model:
+  norm: 'instance'        # instance recomendado con batch_size pequeno
+  init_gain: 0.02
+  use_dropout: true
+
+  # Generador U-Net
+  g_input_nc: 4           # RGB(3) + mask(1)
+  ngf: 64
+
+  # Discriminador PatchGAN condicional
+  d_input_nc: 6           # cond X(3) + imagen(3)
+  ndf: 64
+  d_n_layers: 3           # 70x70 PatchGAN
+
+# ============================================================================
+# TRAINING
+# ============================================================================
+training:
+  gan_mode: 'lsgan'       # 'lsgan' (estable) o 'vanilla'
+  lr: 0.0002
+  beta1: 0.5
+  beta2: 0.999
+
+  # Pesos de las perdidas del generador
+  lambda_L1: 100.0        # match con Y_cut en la region del clip (apariencia realista)
+  lambda_edge: 10.0       # match de bordes con X en el clip (BLOQUEA geometria/posicion)
+  mask_d_loss: false      # si true, el GAN loss se pondera por alpha (foco extra en clip)
+
+  # Schedule estilo pix2pix: constante 'n_epochs', luego decae linealmente a 0
+  n_epochs: 100
+  n_epochs_decay: 50
+
+  batch_size: 4           # 256 px en 6GB. Si usas 512, baja a 1.
+  mixed_precision: true   # AMP fp16 (ahorra VRAM)
+  gradient_clip: 1.0      # 0 para desactivar
+
+# ============================================================================
+# DATALOADER
+# ============================================================================
+dataloader:
+  num_workers: 4          # en Windows: 0 si tienes problemas; el script ya usa __main__ guard
+  pin_memory: true
+  persistent_workers: true
+
+# ============================================================================
+# CHECKPOINTING & LOGGING
+# ============================================================================
+checkpoint:
+  save_dir: './checkpoints/stage2'
+  save_freq: 10           # guarda checkpoint periodico cada N epochs
+
+logging:
+  log_dir: './logs/stage2'
+  log_freq: 50            # log de metricas cada N batches
+  sample_freq: 200        # guarda imagenes de muestra cada N batches
+  num_samples: 3
+  tensorboard: true
+  wandb: false            # ponlo en true si quieres trackear con W&B
+  wandb_project: 'Clips-Pix2Pix-Stage2'
+  wandb_entity: 'jared4lg-universidad-panamericana'
+
+# ============================================================================
+# DEVICE / REPRO
+# ============================================================================
+device:
+  device_id: 0
+
+reproducibility:
+  seed: 42
+  deterministic: false

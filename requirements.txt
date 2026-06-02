@@ -1,0 +1,24 @@
+# Stage 2 — Pix2Pix clip refinement
+# Versiones EXACTAS del entorno conda `clips2` (Python 3.10, Windows 11, RTX 4050 6GB).
+# Estas son las versiones probadas y mutuamente compatibles. En particular numpy < 2
+# es obligatorio: numpy 2.x rompe torch 2.1.0.
+#
+# torch / torchvision son builds CUDA 12.1. La linea --extra-index-url de abajo permite
+# que pip resuelva los wheels +cu121. Instala todo con:
+#
+#   pip install -r requirements.txt
+#
+# (Si tu maquina usa otra version de CUDA, ajusta el indice y los tags +cuXXX.)
+
+--extra-index-url https://download.pytorch.org/whl/cu121
+
+torch==2.1.0+cu121
+torchvision==0.16.0+cu121
+
+numpy==1.24.3
+Pillow==10.0.1
+PyYAML==6.0
+tensorboard==2.14.0
+
+# Tracking de experimentos (W&B). El config trae logging.wandb: true/false.
+wandb==0.25.1
